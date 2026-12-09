@@ -150,7 +150,7 @@ enum { TOOK, HAVE, LONE, WAIT, SOON, VOID };
 // the longest is refused at its first path, before a byte is written, and
 // no message says its bytes.
 static char* dir_path(char path[1024], const char* dir, const char* name) {
-  if (strlen(dir) + sizeof "/blocks" > 1024) {
+  if (strlen(dir) + sizeof "/table.XXXXXX" > 1024) {
     die("--dir is too long");
   }
   snprintf(path, 1024, "%s/%s", dir, name);
@@ -162,8 +162,21 @@ static char* dir_path(char path[1024], const char* dir, const char* name) {
 // process's, and never moved. No start reads one: each makes it anew.
 static void* table_make(const char* dir, FILE** file) {
   char path[1024];
-  *file = dir ? fopen(dir_path(path, dir, "table"), "w+b") : tmpfile();
-  if (!*file || (dir && unlink(path))) {
+  *file = NULL;
+  if (dir) {
+    // Own name, made here and unlinked at once: a file the directory
+    // already holds, `table` or any other, is never opened.
+    int fd = mkstemp(dir_path(path, dir, "table.XXXXXX"));
+    if (fd >= 0) {
+      *file = fdopen(fd, "w+b");
+      if (unlink(path) || !*file) {
+        die("cannot write a table");
+      }
+    }
+  } else {
+    *file = tmpfile();
+  }
+  if (!*file) {
     die("cannot write a table");
   }
   void* map = mmap(NULL, TABLE_ROOM, PROT_READ | PROT_WRITE, MAP_SHARED,
